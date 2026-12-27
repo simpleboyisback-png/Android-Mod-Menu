@@ -168,19 +168,24 @@ Java_com_modmenu_Menu_nativeToggle(JNIEnv*, jclass, jint id, jboolean state) {
 }
 
 static void* startMenuThread(void*) {
+    if (!g_vm) return nullptr;
     JNIEnv* env = nullptr;
     if (g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return nullptr;
+
     while (true) {
         if (g_unityPlayerClass && g_currentActivityField && g_menuClass && g_showMenu) {
             jobject act = env->GetStaticObjectField(g_unityPlayerClass, g_currentActivityField);
+            if (env->ExceptionCheck()) env->ExceptionClear();
             if (act) {
                 env->CallStaticVoidMethod(g_menuClass, g_showMenu, act);
+                if (env->ExceptionCheck()) env->ExceptionClear();
                 env->DeleteLocalRef(act);
                 break;
             }
         }
         sleep(1);
     }
+
     g_vm->DetachCurrentThread();
     return nullptr;
 }
@@ -199,10 +204,9 @@ static void* patchThread(void*) {
 
 __attribute__((constructor))
 static void onLoad() {
-    g_origHandle = dlopen("libmain_orig.so", RTLD_NOW | RTLD_GLOBAL);
-    pthread_t t1, t2;
-    pthread_create(&t1, nullptr, patchThread, nullptr);
-    pthread_create(&t2, nullptr, startMenuThread, nullptr);
+    if (!g_origHandle) {
+        g_origHandle = dlopen("libmain_orig.so", RTLD_NOW | RTLD_GLOBAL);
+    }
 }
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
@@ -210,22 +214,38 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     JNIEnv* env = nullptr;
     if (vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
 
-    if (!g_origHandle) g_origHandle = dlopen("libmain_orig.so", RTLD_NOW | RTLD_GLOBAL);
+    if (!g_origHandle) {
+        g_origHandle = dlopen("libmain_orig.so", RTLD_NOW | RTLD_GLOBAL);
+    }
 
     jclass up = env->FindClass("com/unity3d/player/UnityPlayer");
     if (up) {
         g_unityPlayerClass = (jclass)env->NewGlobalRef(up);
         g_currentActivityField = env->GetStaticFieldID(up, "currentActivity", "Landroid/app/Activity;");
     }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+
     jclass mc = env->FindClass("com/modmenu/Menu");
     if (mc) {
         g_menuClass = (jclass)env->NewGlobalRef(mc);
         g_showMenu = env->GetStaticMethodID(mc, "show", "(Landroid/content/Context;)V");
     }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+
+    pthread_t tMenu, tPatch;
+    pthread_create(&tMenu, nullptr, startMenuThread, nullptr);
+    pthread_create(&tPatch, nullptr, patchThread, nullptr);
 
     if (g_origHandle) {
         auto origOnLoad = (jint(*)(JavaVM*, void*))dlsym(g_origHandle, "JNI_OnLoad");
         if (origOnLoad) return origOnLoad(vm, nullptr);
     }
     return JNI_VERSION_1_6;
+}
+
+extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* vm, void*) {
+    if (g_origHandle) {
+        auto origUnload = (void(*)(JavaVM*, void*))dlsym(g_origHandle, "JNI_OnUnload");
+        if (origUnload) origUnload(vm, nullptr);
+    }
 }
