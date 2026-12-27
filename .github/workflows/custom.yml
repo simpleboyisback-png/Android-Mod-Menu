@@ -1,0 +1,45 @@
+name: Build Custom Mod Menu
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Download NDK
+        run: |
+          curl -sSL -o ndk.zip https://dl.google.com/android/repository/android-ndk-r25c-linux.zip
+          unzip -q ndk.zip
+          echo "NDK_HOME=$PWD/android-ndk-r25c" >> $GITHUB_ENV
+
+      - name: Download D8
+        run: curl -sSL -o d8.jar https://maven.google.com/com/android/tools/r8/8.2.42/r8-8.2.42.jar
+
+      - name: Build classes8.dex
+        run: |
+          mkdir -p build_classes
+          javac --release 8 -d build_classes Menu.java
+          java -cp d8.jar com.android.tools.r8.D8 --output build_classes build_classes/com/modmenu/*.class
+          cp build_classes/classes.dex classes8.dex
+
+      - name: Build libmain.so
+        run: |
+          ${{ env.NDK_HOME }}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++ \
+            -shared -fPIC -O2 -static-libstdc++ libmain.cpp -o libmain.so -llog -landroid -ldl
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: custom-modmenu-files
+          path: |
+            libmain.so
+            classes8.dex
