@@ -16,191 +16,127 @@
 #include "Menu/Menu.hpp"
 #include "Menu/Jni.hpp"
 #include "Includes/Macros.h"
+#include <utility>
+#include "KittyMemory/MemoryPatch.h"
 
-bool noDeath;
-int scoreMul = 1, coinsMul = 1;
+#define targetLibName OBFUSCATE("libil2cpp.so")
+using namespace KittyMemory;
 
-struct MemPatches {
-    // let's assume we have patches for these functions for whatever game
-    // boolean get_canShoot() function
-    MemoryPatch noDeath;
-    // etc...
-} gPatches;
+static std::vector<MemoryPatch> godPatches;
+static std::vector<MemoryPatch> jumpPatches;
+static std::vector<MemoryPatch> timerPatches;
+static std::vector<MemoryPatch> kunaiPatches;
+static std::vector<MemoryPatch> freePurchasePatches;
 
-// Do not change or translate the first text unless you know what you are doing
-// Assigning feature numbers is optional. Without it, it will automatically count for you, starting from 0
-// Assigned feature numbers can be like any numbers 1,3,200,10... instead in order 0,1,2,3,4,5...
-// ButtonLink, Category, RichTextView and RichWebView is not counted. They can't have feature number assigned
-// Toggle, ButtonOnOff and Checkbox can be switched on by default, if you add True_. Example: CheckBox_True_The Check Box
-// To learn HTML, go to this page: https://www.w3schools.com/
+static bool patchesReady = false;
+static bool libLoaded = false;
 
-jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
-    jobjectArray ret;
+static bool isLibraryLoaded(const char* name) {
+    void* handle = dlopen(name, RTLD_LAZY);
+    if (handle) {
+        dlclose(handle);
+        return true;
+    }
+    return false;
+}
 
-    const char *features[] = {
-            OBFUSCATE("Toggle_No death"),
-            OBFUSCATE("Button_Start Invcibility (30 sec duration)"),
-            OBFUSCATE("SeekBar_Score multiplier_1_100"),
-            OBFUSCATE("SeekBar_Coins multiplier_1_1000"),
-            OBFUSCATE("Category_Examples"), //Not counted
-            OBFUSCATE("Toggle_The toggle"),
-            OBFUSCATE(
-                    "100_Toggle_True_The toggle 2"), //This one have feature number assigned, and switched on by default
-            OBFUSCATE("110_Toggle_The toggle 3"), //This one too
-            OBFUSCATE("SeekBar_The slider_1_100"),
-            OBFUSCATE("SeekBar_Kittymemory slider example_1_5"),
-            OBFUSCATE("Spinner_The spinner_Items 1,Items 2,Items 3"),
-            OBFUSCATE("Button_The button"),
-            OBFUSCATE("ButtonLink_The button with link_https://www.youtube.com/"), //Not counted
-            OBFUSCATE("ButtonOnOff_The On/Off button"),
-            OBFUSCATE("CheckBox_The Check Box"),
-            OBFUSCATE("InputValue_Input number"),
-            OBFUSCATE("InputValue_1000_Input number 2"), //Max value
-			OBFUSCATE("1111_InputLValue_Input long number"),
-            OBFUSCATE("InputLValue_1000000000000_Input long number 2"), //Max value
-            OBFUSCATE("InputText_Input text"),
-            OBFUSCATE("RadioButton_Radio buttons_OFF,Mod 1,Mod 2,Mod 3"),
+static void initPatches() {
+    if (patchesReady) return;
 
-            //Create new collapse
-            OBFUSCATE("Collapse_Collapse 1"),
-            OBFUSCATE("CollapseAdd_Toggle_The toggle"),
-            OBFUSCATE("CollapseAdd_Toggle_The toggle"),
-            OBFUSCATE("123_CollapseAdd_Toggle_The toggle"),
-            OBFUSCATE("122_CollapseAdd_CheckBox_Check box"),
-            OBFUSCATE("CollapseAdd_Button_The button"),
+    int godOffsets[] = {
+        0x1E9444C, 0x1E97D74, 0x1E9A338, 0x1E9AE90, 0x1E9AEE4,
+        0x1E9AF50, 0x1E9AFBC, 0x1E9B0C8, 0x1E9B858, 0x1E9B938,
+        0x1E9B9C4, 0x1E9BAB4, 0x1E9BB20, 0x1E9BC30, 0x1E9C048,
+        0x1E9C484, 0x1E9D408
+    };
+    for (int off : godOffsets)
+        godPatches.push_back(MemoryPatch::createWithHex("libil2cpp.so", off, "C0 03 5F D6"));
 
-            //Create new collapse again
-            OBFUSCATE("Collapse_Collapse 2_True"),
-            OBFUSCATE("CollapseAdd_SeekBar_The slider_1_100"),
-            OBFUSCATE("CollapseAdd_InputValue_Input number"),
+    int jumpOffsets[] = {0x1E8F780, 0x1E8F788, 0x1E8FA80, 0x1E8FA88};
+    for (int off : jumpOffsets)
+        jumpPatches.push_back(MemoryPatch::createWithHex("libil2cpp.so", off, "1F 20 03 D5"));
 
-            OBFUSCATE("RichTextView_This is text view, not fully HTML."
-                      "<b>Bold</b> <i>italic</i> <u>underline</u>"
-                      "<br />New line <font color='red'>Support colors</font>"
-                      "<br/><big>bigger Text</big>"),
-            OBFUSCATE("RichWebView_<html><head><style>body{color: white;}</style></head><body>"
-                      "This is WebView, with REAL HTML support!"
-                      "<div style=\"background-color: darkblue; text-align: center;\">Support CSS</div>"
-                      "<marquee style=\"color: green; font-weight:bold;\" direction=\"left\" scrollamount=\"5\" behavior=\"scroll\">This is <u>scrollable</u> text</marquee>"
-                      "</body></html>")
+    std::pair<int, const char*> timers[] = {
+        {0x1E8FE90, "7F DE 04 B9"},
+        {0x1E8FEAC, "7F CA 04 B9"},
+        {0x1E8FEC8, "7F CE 04 B9"},
+        {0x1E8FEE4, "7F D6 04 B9"},
+        {0x1E8FF00, "7F DA 04 B9"},
+        {0x1E8FF1C, "7F D2 04 B9"}
+    };
+    for (auto &t : timers)
+        timerPatches.push_back(MemoryPatch::createWithHex("libil2cpp.so", t.first, t.second));
+
+    int kunaiOffsets[] = {0x1E97FDC, 0x1E9804C};
+    for (int off : kunaiOffsets)
+        kunaiPatches.push_back(MemoryPatch::createWithHex("libil2cpp.so", off, "1F 20 03 D5"));
+
+    int freeOffsets[] = {
+        0x1E313C8, 0x1E30D20, 0x1E30FDC, 0x1E31184,
+        0x1F52278, 0x1F523A8, 0x1F52448, 0x1F52580
+    };
+    for (int off : freeOffsets)
+        freePurchasePatches.push_back(MemoryPatch::createWithHex("libil2cpp.so", off, "C0 03 5F D6"));
+
+    patchesReady = true;
+}
+
+static void* hack_thread(void*) {
+    while (!isLibraryLoaded("libil2cpp.so")) sleep(1);
+    libLoaded = true;
+    initPatches();
+    return nullptr;
+}
+
+jobjectArray GetFeatureList(JNIEnv* env, jobject context) {
+    const char* features[] = {
+        OBFUSCATE("Category_Ninja Arashi 3 Mod Menu"),
+        OBFUSCATE("Toggle_God Mode (Unlimited HP)"),
+        OBFUSCATE("Toggle_Infinite Double Jump"),
+        OBFUSCATE("Toggle_Zero Skill Timers (Dash + Bush + Log)"),
+        OBFUSCATE("Toggle_Multi Kunai (Helper Card Spam)"),
+        OBFUSCATE("Toggle_Free Purchase (Unlimited Currency)")
     };
 
-    int Total_Feature = (sizeof features / sizeof features[0]);
-    ret = (jobjectArray)
-            env->NewObjectArray(Total_Feature, env->FindClass(OBFUSCATE("java/lang/String")),
-                                env->NewStringUTF(""));
+    int Total = sizeof(features) / sizeof(features[0]);
+    jobjectArray ret = (jobjectArray)env->NewObjectArray(
+        Total, env->FindClass("java/lang/String"), env->NewStringUTF("")
+    );
 
-    for (int i = 0; i < Total_Feature; i++)
+    for (int i = 0; i < Total; i++)
         env->SetObjectArrayElement(ret, i, env->NewStringUTF(features[i]));
 
-    return (ret);
+    return ret;
 }
 
-bool btnPressed = false;
+void Changes(JNIEnv* env, jclass clazz, jobject obj,
+             jint featNum, jstring featName, jint value,
+             jlong Lvalue, jboolean boolean, jstring text) {
 
-void Changes(JNIEnv *env, jclass clazz, jobject obj, jint featNum, jstring featName, jint value, jlong Lvalue, jboolean boolean, jstring text) {
+    if (!libLoaded) return;
+    if (!patchesReady) initPatches();
 
     switch (featNum) {
-        case 0:
-        {
-            if (boolean)
-                gPatches.noDeath.Modify();
-            else
-                gPatches.noDeath.Restore();
-            break;
-        }
         case 1:
-            btnPressed = true;
+            for (auto &p : godPatches) boolean ? p.Modify() : p.Restore();
             break;
         case 2:
-            scoreMul = value;
+            for (auto &p : jumpPatches) boolean ? p.Modify() : p.Restore();
             break;
         case 3:
-            coinsMul = value;
+            for (auto &p : timerPatches) boolean ? p.Modify() : p.Restore();
+            break;
+        case 4:
+            for (auto &p : kunaiPatches) boolean ? p.Modify() : p.Restore();
+            break;
+        case 5:
+            for (auto &p : freePurchasePatches) boolean ? p.Modify() : p.Restore();
             break;
     }
-}
-
-//CharacterPlayer
-void (*StartInvcibility)(void *instance, float duration);
-
-void (*old_Update)(void *instance);
-
-void Update(void *instance) {
-    if (instance != nullptr) {
-        if (btnPressed) {
-            StartInvcibility(instance, 30);
-            btnPressed = false;
-        }
-    }
-    return old_Update(instance);
-}
-
-void (*old_AddScore)(void *instance, int score);
-void AddScore(void *instance, int score) {
-    return old_AddScore(instance, score * scoreMul);
-}
-
-void (*old_AddCoins)(void *instance, int count);
-void AddCoins(void *instance, int count) {
-    return old_AddCoins(instance, count * coinsMul);
-}
-
-//Target lib here
-#define targetLibName OBFUSCATE("libil2cpp.so")
-
-ElfScanner g_il2cppELF;
-
-// we will run our hacks in a new thread so our while loop doesn't block process main thread
-void *hack_thread(void *) {
-    LOGI(OBFUSCATE("pthread created"));
-
-    //Check if target lib is loaded
-    /*do {
-        sleep(1);
-    } while (!isLibraryLoaded(targetLibName));*/
-
-    do {
-        sleep(1);
-        // getElfBaseMap can also find lib base even if it was loaded from zipped base.apk
-        g_il2cppELF = ElfScanner::createWithPath(targetLibName);
-    } while (!g_il2cppELF.isValid());
-
-    LOGI(OBFUSCATE("%s has been loaded"), (const char *) targetLibName);
-
-#if defined(__aarch64__)
-    uintptr_t il2cppBase = g_il2cppELF.base();
-
-    //Il2Cpp: Use RVA offset
-    StartInvcibility = (void (*)(void *, float)) getAbsoluteAddress(targetLibName, str2Offset(
-            OBFUSCATE("0x107A3BC")));
-
-    HOOK(targetLibName, str2Offset(OBFUSCATE("0x107A2E0")), AddScore, old_AddScore);
-    HOOK(targetLibName, str2Offset(OBFUSCATE("0x107A2FC")), AddCoins, old_AddCoins);
-    HOOK(targetLibName, str2Offset(OBFUSCATE("0x1078C44")), Update, old_Update);
-
-    gPatches.noDeath = MemoryPatch::createWithHex(il2cppBase + str2Offset(OBFUSCATE("0x1079728")), "C0 03 5F D6");
-
-    //HOOK(targetLibName, str2Offset(OBFUSCATE("0x1079728")), Kill, old_Kill);
-
-    //PATCH(targetLibName, str2Offset("0x10709AC"), "E05F40B2 C0035FD6");
-    //HOOK(OBFUSCATE("libFileB.so"), str2Offset(OBFUSCATE("0x123456")), FunctionExample, old_FunctionExample);
-    //HOOK("libFileB.so", 4646464, FunctionExample, old_FunctionExample);
-    //HOOK_NO_ORIG("libFileC.so", str2Offset("0x123456"), FunctionExample);
-    //HOOKSYM("libFileB.so", "__SymbolNameExample", FunctionExample, old_FunctionExample);
-    //HOOKSYM_NO_ORIG("libFileB.so", "__SymbolNameExample", FunctionExample);
-
-#elif defined(__arm__)
-    //Put your code here if you want the code to be compiled for armv7 only
-#endif
-
-    LOGI(OBFUSCATE("Done"));
-    return nullptr;
 }
 
 __attribute__((constructor))
 void lib_main() {
-    // Create a new thread so it does not block the main thread, means the game would not freeze
     pthread_t ptid;
     pthread_create(&ptid, NULL, hack_thread, NULL);
 }
