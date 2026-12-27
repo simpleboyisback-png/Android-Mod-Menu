@@ -12,6 +12,7 @@
 #include <atomic>
 
 #define LOG_TAG "ModMenu"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 
 struct Patch { uint64_t offset; uint8_t bytes[4]; };
 struct PatchGroup {
@@ -68,18 +69,20 @@ static void initGroups() {
     for (uint64_t off : freeOff)
         g_groups[4].items.push_back({off, {0xC0, 0x03, 0x5F, 0xD6}});
 
-    // 5: Free IAP
+    // 5: Free IAP (corrected offsets + anti-cheat)
     uint64_t iapOff[] = {
-        0x1ED9E90, // IAPController.BuyGemProduct
-        0x1F9F994, // ShopManager.BuyGemPackage
-        0x1F9FDBC, // ShopManager.BuyGoldPackage
+        0x1ED9F50, // IAPController.BuyGemProduct
+        0x1F9F904, // ShopManager.BuyGemPackage
+        0x1F9F994, // ShopManager.BuyGoldPackage
         0x1E89B38, // MainEventsLog.IapDiamondBuyClick
-        0x1E7E358  // InappCanvas.AddGolds
+        0x1E7E358, // InappCanvas.AddGolds
+        0x1F52278, // AntiCheat.OnGemGained
+        0x1F523A8, // AntiCheat.CheckGemBalance
+        0x1F52448, // AntiCheat.OnGoldGained
+        0x1F52580  // AntiCheat.CheckGoldBalance
     };
     for (uint64_t off : iapOff)
         g_groups[5].items.push_back({off, {0xC0, 0x03, 0x5F, 0xD6}});
-
-    // 6: Player Speed 2x -> dynamic IL2CPP
 }
 
 struct LibInfo { uintptr_t base = 0; std::vector<ElfW(Phdr)> phdrs; bool found = false; };
@@ -194,12 +197,17 @@ static void* getCharacterStatsInstance() {
         void* img = p_get_image(assemblies[i]);
         if (!img) continue;
         void* klass = p_class_from_name(img, "", "CharacterStats");
+        if (!klass) klass = p_class_from_name(img, nullptr, "CharacterStats");
         if (!klass) continue;
         void* field = p_class_get_field(klass, "instance");
         if (!field) continue;
         void* inst = nullptr;
         p_field_static_get(field, &inst);
-        if (inst) { g_charStatsInstance = inst; return inst; }
+        if (inst) {
+            g_charStatsInstance = inst;
+            LOGI("Found CharacterStats instance %p", inst);
+            return inst;
+        }
     }
     return nullptr;
 }
@@ -295,7 +303,7 @@ static void* patchThread(void*) {
     while (true) {
         if (g_freeIapEnabled.load()) applyFreeIapCurrency();
         if (g_speedEnabled.load()) applySpeed(true);
-        usleep(200000);
+        usleep(150000);
     }
     return nullptr;
 }
