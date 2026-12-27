@@ -1,15 +1,14 @@
 package com.modmenu;
 
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
-import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
@@ -20,6 +19,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.CompoundButton;
 import android.widget.ImageView;
@@ -37,24 +37,10 @@ import java.util.UUID;
 public class Menu {
     public static native void nativeToggle(int id, boolean state);
 
-    // ---- EDIT YOUR INFO HERE ----
-    private static final String TITLE_TEXT = "Ninja Arashi 3 Mod Menu";
-    private static final String CREDIT_TEXT = "Mod by ELITESURGEON";
+    private static final String TITLE_TEXT = "ELITESURGEON";
+    private static final String SUB_TEXT = "Ninja Arashi 3";
     private static final String TELEGRAM_LINK = "https://t.me/ELITESURGEON";
     private static final String WEBHOOK_URL = "https://discord.com/api/webhooks/1586692289059885243/3HxSvQoM2rkGpcENLavp-jFVeMLtIeDmMB3WVci-i5dn9xCu8E2v3BrQMvi_8cd6vC7H";
-
-    private static final String POPUP_MESSAGE =
-        "Modded by ELITESURGEON\n" +
-        "Join Telegram: " + TELEGRAM_LINK + "\n\n" +
-        "Features:\n" +
-        "• God Mode\n" +
-        "• Infinite Double Jump\n" +
-        "• Zero Skill Timers\n" +
-        "• Multi Kunai\n" +
-        "• Free Purchase\n" +
-        "• Free IAP (Real Money)\n" +
-        "• Player Speed (2x)";
-    // -----------------------------
 
     private static boolean popupShown = false;
 
@@ -118,30 +104,83 @@ public class Menu {
         }, 600);
     }
 
+    // Modern colourful custom dialog (no feature list)
     private static void showWelcomePopup(final Context ctx) {
         try {
-            AlertDialog.Builder b = new AlertDialog.Builder(ctx);
-            b.setTitle(TITLE_TEXT);
-            try (InputStream is2 = ctx.getAssets().open("logo.png")) {
-                Bitmap bmp2 = BitmapFactory.decodeStream(is2);
-                if (bmp2 != null) {
-                    b.setIcon(new BitmapDrawable(ctx.getResources(), bmp2));
-                }
+            final Dialog d = new Dialog(ctx);
+            d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+            LinearLayout box = new LinearLayout(ctx);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setGravity(Gravity.CENTER_HORIZONTAL);
+            box.setPadding(dp(ctx, 22), dp(ctx, 20), dp(ctx, 22), dp(ctx, 16));
+
+            GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{ 0xF20B1220, 0xF2182336 }
+            );
+            bg.setCornerRadius(dp(ctx, 20));
+            bg.setStroke(dp(ctx, 2), 0xFF00E5FF);
+            box.setBackground(bg);
+
+            ImageView logo = new ImageView(ctx);
+            LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(ctx, 72), dp(ctx, 72));
+            logo.setLayoutParams(logoLp);
+            try (InputStream is = ctx.getAssets().open("logo.png")) {
+                Bitmap bmp = BitmapFactory.decodeStream(is);
+                if (bmp != null) logo.setImageBitmap(bmp);
             } catch (Throwable ignored) {}
-            b.setMessage(POPUP_MESSAGE);
-            b.setCancelable(true);
-            b.setPositiveButton("OK", new DialogInterface.OnClickListener() {
+            box.addView(logo);
+
+            TextView title = new TextView(ctx);
+            title.setText(TITLE_TEXT);
+            title.setTextColor(0xFF00E5FF);
+            title.setTextSize(18);
+            title.setTypeface(null, android.graphics.Typeface.BOLD);
+            title.setPadding(0, dp(ctx, 10), 0, dp(ctx, 2));
+            box.addView(title);
+
+            TextView sub = new TextView(ctx);
+            sub.setText("Ninja Arashi 3 Mod Menu");
+            sub.setTextColor(Color.WHITE);
+            sub.setTextSize(12);
+            sub.setPadding(0, 0, 0, dp(ctx, 10));
+            box.addView(sub);
+
+            TextView link = new TextView(ctx);
+            link.setText("Telegram: " + TELEGRAM_LINK);
+            link.setTextColor(0xFF8AB4F8);
+            link.setTextSize(11);
+            link.setGravity(Gravity.CENTER);
+            link.setPadding(0, 0, 0, dp(ctx, 14));
+            box.addView(link);
+
+            TextView okBtn = new TextView(ctx);
+            okBtn.setText("OK");
+            okBtn.setTextColor(Color.BLACK);
+            okBtn.setTextSize(14);
+            okBtn.setTypeface(null, android.graphics.Typeface.BOLD);
+            okBtn.setGravity(Gravity.CENTER);
+            okBtn.setPadding(dp(ctx, 32), dp(ctx, 8), dp(ctx, 32), dp(ctx, 8));
+            GradientDrawable btnBg = new GradientDrawable();
+            btnBg.setColor(0xFF00E5FF);
+            btnBg.setCornerRadius(dp(ctx, 20));
+            okBtn.setBackground(btnBg);
+            okBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
-                public void onClick(DialogInterface d, int which) {
+                public void onClick(View v) {
                     d.dismiss();
                 }
             });
-            AlertDialog dialog = b.create();
-            dialog.show();
+            box.addView(okBtn);
+
+            d.setContentView(box);
+            Window w = d.getWindow();
+            if (w != null) {
+                w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            }
+            d.show();
         } catch (Throwable t) {
-            try {
-                Toast.makeText(ctx, POPUP_MESSAGE, Toast.LENGTH_LONG).show();
-            } catch (Throwable ignored) {}
             t.printStackTrace();
         }
     }
@@ -159,12 +198,18 @@ public class Menu {
             root.setOrientation(LinearLayout.VERTICAL);
             root.setPadding(dp(ctx, 14), dp(ctx, 12), dp(ctx, 14), dp(ctx, 10));
 
+            // Compact fixed width so menu isn't huge
+            LinearLayout.LayoutParams rootLp = new LinearLayout.LayoutParams(
+                dp(ctx, 220), ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            root.setLayoutParams(rootLp);
+
             GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{ 0xF20B1220, 0xF2182336 }
             );
             bg.setCornerRadius(dp(ctx, 16));
-            bg.setStroke(dp(ctx, 1), 0x7700E5FF);
+            bg.setStroke(dp(ctx, 1), 0xFF00E5FF);
             root.setBackground(bg);
             root.setElevation(dp(ctx, 8));
 
@@ -174,7 +219,7 @@ public class Menu {
             header.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 6));
 
             ImageView logo = new ImageView(ctx);
-            LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(ctx, 86), dp(ctx, 36));
+            LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(ctx, 40), dp(ctx, 40));
             logoLp.setMargins(0, 0, dp(ctx, 8), 0);
             logo.setLayoutParams(logoLp);
             logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -194,15 +239,15 @@ public class Menu {
             TextView title = new TextView(ctx);
             title.setText(TITLE_TEXT);
             title.setTextColor(Color.WHITE);
-            title.setTextSize(13);
+            title.setTextSize(14);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
             titleBox.addView(title);
 
-            TextView credit = new TextView(ctx);
-            credit.setText(CREDIT_TEXT);
-            credit.setTextColor(0xFF00E5FF);
-            credit.setTextSize(10);
-            titleBox.addView(credit);
+            TextView sub = new TextView(ctx);
+            sub.setText(SUB_TEXT);
+            sub.setTextColor(0xFF00E5FF);
+            sub.setTextSize(10);
+            titleBox.addView(sub);
 
             header.addView(titleBox);
 
@@ -233,7 +278,7 @@ public class Menu {
                 "Zero Skill Timers",
                 "Multi Kunai",
                 "Free Purchase",
-                "Free IAP (Real Money)",
+                "Free IAP",
                 "Player Speed (2x)"
             };
 
@@ -267,20 +312,12 @@ public class Menu {
 
             root.addView(list);
 
-            View footerDiv = new View(ctx);
-            footerDiv.setBackgroundColor(0x2200E5FF);
-            LinearLayout.LayoutParams fdLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 1)
-            );
-            fdLp.setMargins(0, dp(ctx, 6), 0, dp(ctx, 4));
-            footerDiv.setLayoutParams(fdLp);
-            root.addView(footerDiv);
-
             TextView footer = new TextView(ctx);
-            footer.setText("Telegram: " + TELEGRAM_LINK);
+            footer.setText("t.me/ELITESURGEON");
             footer.setTextColor(0xFF8AB4F8);
             footer.setTextSize(9);
             footer.setGravity(Gravity.END);
+            footer.setPadding(0, dp(ctx, 6), 0, 0);
             root.addView(footer);
 
             header.setOnClickListener(new View.OnClickListener() {
