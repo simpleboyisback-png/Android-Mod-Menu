@@ -9,7 +9,6 @@
 #include <cstring>
 #include <cstdint>
 #include <vector>
-#include <atomic>
 
 #define LOG_TAG "ModMenu"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -26,8 +25,6 @@ struct PatchGroup {
 static std::vector<PatchGroup> g_groups;
 static bool g_groupsInited = false;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static std::atomic<bool> g_freeIapEnabled{false};
-static std::atomic<bool> g_speedEnabled{false};
 
 static void initGroups() {
     if (g_groupsInited) return;
@@ -69,13 +66,13 @@ static void initGroups() {
     for (uint64_t off : freeOff)
         g_groups[4].items.push_back({off, {0xC0, 0x03, 0x5F, 0xD6}});
 
-    // 5: Free IAP (corrected offsets + anti-cheat)
+    // 5: Free IAP (correct offsets, NO unsafe raw pointer writes)
     uint64_t iapOff[] = {
         0x1ED9F50, // IAPController.BuyGemProduct
         0x1F9F904, // ShopManager.BuyGemPackage
         0x1F9F994, // ShopManager.BuyGoldPackage
         0x1E89B38, // MainEventsLog.IapDiamondBuyClick
-        0x1E7E358, // InappCanvas.AddGolds
+        0x1E7E3A4, // InappCanvas.AddGolds
         0x1F52278, // AntiCheat.OnGemGained
         0x1F523A8, // AntiCheat.CheckGemBalance
         0x1F52448, // AntiCheat.OnGoldGained
@@ -83,6 +80,8 @@ static void initGroups() {
     };
     for (uint64_t off : iapOff)
         g_groups[5].items.push_back({off, {0xC0, 0x03, 0x5F, 0xD6}});
+
+    // 6: Speed Boost (static fallback: keep group valid; dynamic speed removed to prevent crash)
 }
 
 struct LibInfo { uintptr_t base = 0; std::vector<ElfW(Phdr)> phdrs; bool found = false; };
@@ -142,99 +141,6 @@ static void ensureLib() {
     g_libReady = true;
 }
 
-typedef void* (*il2cpp_domain_get_t)();
-typedef void* (*il2cpp_thread_attach_t)(void*);
-typedef const void** (*il2cpp_domain_get_assemblies_t)(const void*, size_t*);
-typedef void* (*il2cpp_assembly_get_image_t)(const void*);
-typedef void* (*il2cpp_class_from_name_t)(const void*, const char*, const char*);
-typedef void* (*il2cpp_class_get_field_from_name_t)(void*, const char*);
-typedef void (*il2cpp_field_static_get_value_t)(void*, void*);
-
-static il2cpp_domain_get_t p_domain_get = nullptr;
-static il2cpp_thread_attach_t p_thread_attach = nullptr;
-static il2cpp_domain_get_assemblies_t p_get_assemblies = nullptr;
-static il2cpp_assembly_get_image_t p_get_image = nullptr;
-static il2cpp_class_from_name_t p_class_from_name = nullptr;
-static il2cpp_class_get_field_from_name_t p_class_get_field = nullptr;
-static il2cpp_field_static_get_value_t p_field_static_get = nullptr;
-static bool g_il2cppResolved = false;
-static void* g_charStatsInstance = nullptr;
-static float g_origMoveSpeed = 0.0f;
-static float g_origAtkSpeed = 0.0f;
-static bool g_haveSpeedOrig = false;
-
-static void resolveIl2cpp() {
-    if (g_il2cppResolved) return;
-    g_il2cppResolved = true;
-    void* h = dlopen("libil2cpp.so", RTLD_NOW);
-    if (!h) return;
-    p_domain_get = (il2cpp_domain_get_t)dlsym(h, "il2cpp_domain_get");
-    p_thread_attach = (il2cpp_thread_attach_t)dlsym(h, "il2cpp_thread_attach");
-    p_get_assemblies = (il2cpp_domain_get_assemblies_t)dlsym(h, "il2cpp_domain_get_assemblies");
-    p_get_image = (il2cpp_assembly_get_image_t)dlsym(h, "il2cpp_assembly_get_image");
-    p_class_from_name = (il2cpp_class_from_name_t)dlsym(h, "il2cpp_class_from_name");
-    p_class_get_field = (il2cpp_class_get_field_from_name_t)dlsym(h, "il2cpp_class_get_field_from_name");
-    p_field_static_get = (il2cpp_field_static_get_value_t)dlsym(h, "il2cpp_field_static_get_value");
-    if (p_domain_get) {
-        void* dom = p_domain_get();
-        if (dom && p_thread_attach) p_thread_attach(dom);
-    }
-}
-
-static void* getCharacterStatsInstance() {
-    resolveIl2cpp();
-    if (!p_domain_get || !p_get_assemblies || !p_get_image || !p_class_from_name || !p_class_get_field || !p_field_static_get)
-        return nullptr;
-    if (g_charStatsInstance) return g_charStatsInstance;
-
-    void* dom = p_domain_get();
-    if (!dom) return nullptr;
-    size_t count = 0;
-    const void** assemblies = p_get_assemblies(dom, &count);
-    if (!assemblies) return nullptr;
-
-    for (size_t i = 0; i < count; i++) {
-        void* img = p_get_image(assemblies[i]);
-        if (!img) continue;
-        void* klass = p_class_from_name(img, "", "CharacterStats");
-        if (!klass) klass = p_class_from_name(img, nullptr, "CharacterStats");
-        if (!klass) continue;
-        void* field = p_class_get_field(klass, "instance");
-        if (!field) continue;
-        void* inst = nullptr;
-        p_field_static_get(field, &inst);
-        if (inst) {
-            g_charStatsInstance = inst;
-            LOGI("Found CharacterStats instance %p", inst);
-            return inst;
-        }
-    }
-    return nullptr;
-}
-
-static void applyFreeIapCurrency() {
-    void* inst = getCharacterStatsInstance();
-    if (!inst) return;
-    *(int*)((char*)inst + 0x20) = 500000000; // playerGold
-    *(int*)((char*)inst + 0x24) = 5000000;   // playerDiamond
-}
-
-static void applySpeed(bool enable) {
-    void* inst = getCharacterStatsInstance();
-    if (!inst) return;
-    float* atk = (float*)((char*)inst + 0x64);
-    float* move = (float*)((char*)inst + 0x68);
-    if (!g_haveSpeedOrig && (*move > 0.0f || *atk > 0.0f)) {
-        g_origAtkSpeed = *atk;
-        g_origMoveSpeed = *move;
-        g_haveSpeedOrig = true;
-    }
-    if (g_haveSpeedOrig) {
-        *atk = enable ? g_origAtkSpeed * 2.0f : g_origAtkSpeed;
-        *move = enable ? g_origMoveSpeed * 2.0f : g_origMoveSpeed;
-    }
-}
-
 static void setGroup(int id, bool enable) {
     pthread_mutex_lock(&g_lock);
     ensureLib();
@@ -246,13 +152,6 @@ static void setGroup(int id, bool enable) {
                 else writeMem(g.memAddrs[i], &g.origBytes[i * 4]);
             }
             g.applied = enable;
-        }
-        if (id == 5) {
-            g_freeIapEnabled = enable;
-            if (enable) applyFreeIapCurrency();
-        } else if (id == 6) {
-            g_speedEnabled = enable;
-            applySpeed(enable);
         }
     }
     pthread_mutex_unlock(&g_lock);
@@ -299,11 +198,6 @@ static void* patchThread(void*) {
         pthread_mutex_unlock(&g_lock);
         if (ready) break;
         sleep(1);
-    }
-    while (true) {
-        if (g_freeIapEnabled.load()) applyFreeIapCurrency();
-        if (g_speedEnabled.load()) applySpeed(true);
-        usleep(150000);
     }
     return nullptr;
 }
