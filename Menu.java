@@ -22,6 +22,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.CompoundButton;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Switch;
@@ -39,7 +40,7 @@ public class Menu {
 
     private static final String TITLE_TEXT = "ELITESURGEON";
     private static final String SUB_TEXT = "Ninja Arashi 3";
-    private static final String TELEGRAM_LINK = "https://t.me/ELITESURGEON";
+    private static final String TELEGRAM_LINK = "t.me/etscheats";
     private static final String WEBHOOK_URL = "https://discord.com/api/webhooks/1586692289059885243/3HxSvQoM2rkGpcENLavp-jFVeMLtIeDmMB3WVci-i5dn9xCu8E2v3BrQMvi_8cd6vC7H";
 
     private static boolean popupShown = false;
@@ -104,7 +105,7 @@ public class Menu {
         }, 600);
     }
 
-    // Modern colourful custom dialog (no feature list)
+    // Fixed width modern popup, no clipped text, no feature list
     private static void showWelcomePopup(final Context ctx) {
         try {
             final Dialog d = new Dialog(ctx);
@@ -113,7 +114,7 @@ public class Menu {
             LinearLayout box = new LinearLayout(ctx);
             box.setOrientation(LinearLayout.VERTICAL);
             box.setGravity(Gravity.CENTER_HORIZONTAL);
-            box.setPadding(dp(ctx, 22), dp(ctx, 20), dp(ctx, 22), dp(ctx, 16));
+            box.setPadding(dp(ctx, 20), dp(ctx, 20), dp(ctx, 20), dp(ctx, 16));
 
             GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -124,7 +125,7 @@ public class Menu {
             box.setBackground(bg);
 
             ImageView logo = new ImageView(ctx);
-            LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(ctx, 72), dp(ctx, 72));
+            LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(ctx, 76), dp(ctx, 76));
             logo.setLayoutParams(logoLp);
             try (InputStream is = ctx.getAssets().open("logo.png")) {
                 Bitmap bmp = BitmapFactory.decodeStream(is);
@@ -137,22 +138,33 @@ public class Menu {
             title.setTextColor(0xFF00E5FF);
             title.setTextSize(18);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
+            title.setGravity(Gravity.CENTER);
+            title.setSingleLine(false);
+            title.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             title.setPadding(0, dp(ctx, 10), 0, dp(ctx, 2));
             box.addView(title);
 
             TextView sub = new TextView(ctx);
             sub.setText("Ninja Arashi 3 Mod Menu");
             sub.setTextColor(Color.WHITE);
-            sub.setTextSize(12);
+            sub.setTextSize(13);
+            sub.setGravity(Gravity.CENTER);
+            sub.setSingleLine(false);
+            sub.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             sub.setPadding(0, 0, 0, dp(ctx, 10));
             box.addView(sub);
 
             TextView link = new TextView(ctx);
             link.setText("Telegram: " + TELEGRAM_LINK);
             link.setTextColor(0xFF8AB4F8);
-            link.setTextSize(11);
+            link.setTextSize(12);
             link.setGravity(Gravity.CENTER);
-            link.setPadding(0, 0, 0, dp(ctx, 14));
+            link.setSingleLine(false);
+            link.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            link.setPadding(0, 0, 0, dp(ctx, 16));
             box.addView(link);
 
             TextView okBtn = new TextView(ctx);
@@ -161,7 +173,7 @@ public class Menu {
             okBtn.setTextSize(14);
             okBtn.setTypeface(null, android.graphics.Typeface.BOLD);
             okBtn.setGravity(Gravity.CENTER);
-            okBtn.setPadding(dp(ctx, 32), dp(ctx, 8), dp(ctx, 32), dp(ctx, 8));
+            okBtn.setPadding(dp(ctx, 36), dp(ctx, 8), dp(ctx, 36), dp(ctx, 8));
             GradientDrawable btnBg = new GradientDrawable();
             btnBg.setColor(0xFF00E5FF);
             btnBg.setCornerRadius(dp(ctx, 20));
@@ -178,6 +190,7 @@ public class Menu {
             Window w = d.getWindow();
             if (w != null) {
                 w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                w.setLayout(dp(ctx, 280), ViewGroup.LayoutParams.WRAP_CONTENT);
             }
             d.show();
         } catch (Throwable t) {
@@ -194,13 +207,28 @@ public class Menu {
 
             final WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
 
+            final FrameLayout holder = new FrameLayout(ctx);
+
+            // Small round floating logo button (collapsed state)
+            final ImageView iconBtn = new ImageView(ctx);
+            FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(dp(ctx, 48), dp(ctx, 48));
+            iconBtn.setLayoutParams(iconLp);
+            iconBtn.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            try (InputStream is = ctx.getAssets().open("logo.png")) {
+                Bitmap bmp = BitmapFactory.decodeStream(is);
+                if (bmp != null) iconBtn.setImageBitmap(bmp);
+                else iconBtn.setImageResource(android.R.drawable.ic_menu_manage);
+            } catch (Throwable ignored) {
+                iconBtn.setImageResource(android.R.drawable.ic_menu_manage);
+            }
+            holder.addView(iconBtn);
+
+            // Expandable panel (hidden initially)
             final LinearLayout root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
-            root.setPadding(dp(ctx, 14), dp(ctx, 12), dp(ctx, 14), dp(ctx, 10));
-
-            // Compact fixed width so menu isn't huge
-            LinearLayout.LayoutParams rootLp = new LinearLayout.LayoutParams(
-                dp(ctx, 220), ViewGroup.LayoutParams.WRAP_CONTENT
+            root.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 8));
+            FrameLayout.LayoutParams rootLp = new FrameLayout.LayoutParams(
+                dp(ctx, 210), ViewGroup.LayoutParams.WRAP_CONTENT
             );
             root.setLayoutParams(rootLp);
 
@@ -208,10 +236,11 @@ public class Menu {
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{ 0xF20B1220, 0xF2182336 }
             );
-            bg.setCornerRadius(dp(ctx, 16));
+            bg.setCornerRadius(dp(ctx, 14));
             bg.setStroke(dp(ctx, 1), 0xFF00E5FF);
             root.setBackground(bg);
-            root.setElevation(dp(ctx, 8));
+            root.setVisibility(View.GONE);
+            holder.addView(root);
 
             final LinearLayout header = new LinearLayout(ctx);
             header.setOrientation(LinearLayout.HORIZONTAL);
@@ -219,7 +248,7 @@ public class Menu {
             header.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 6));
 
             ImageView logo = new ImageView(ctx);
-            LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(ctx, 40), dp(ctx, 40));
+            LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(ctx, 32), dp(ctx, 32));
             logoLp.setMargins(0, 0, dp(ctx, 8), 0);
             logo.setLayoutParams(logoLp);
             logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -239,7 +268,7 @@ public class Menu {
             TextView title = new TextView(ctx);
             title.setText(TITLE_TEXT);
             title.setTextColor(Color.WHITE);
-            title.setTextSize(14);
+            title.setTextSize(13);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
             titleBox.addView(title);
 
@@ -313,19 +342,25 @@ public class Menu {
             root.addView(list);
 
             TextView footer = new TextView(ctx);
-            footer.setText("t.me/ELITESURGEON");
+            footer.setText(TELEGRAM_LINK);
             footer.setTextColor(0xFF8AB4F8);
             footer.setTextSize(9);
             footer.setGravity(Gravity.END);
             footer.setPadding(0, dp(ctx, 6), 0, 0);
             root.addView(footer);
 
+            iconBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean show = root.getVisibility() != View.VISIBLE;
+                    root.setVisibility(show ? View.VISIBLE : View.GONE);
+                }
+            });
+
             header.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    boolean show = list.getVisibility() != View.VISIBLE;
-                    list.setVisibility(show ? View.VISIBLE : View.GONE);
-                    collapseBtn.setText(show ? "—" : "+");
+                    root.setVisibility(View.GONE);
                 }
             });
 
@@ -342,7 +377,7 @@ public class Menu {
             lp.x = dp(ctx, 12);
             lp.y = dp(ctx, 70);
 
-            header.setOnTouchListener(new View.OnTouchListener() {
+            final View.OnTouchListener dragListener = new View.OnTouchListener() {
                 float dx, dy;
                 @Override
                 public boolean onTouch(View v, MotionEvent e) {
@@ -354,14 +389,16 @@ public class Menu {
                         case MotionEvent.ACTION_MOVE:
                             lp.x = (int) (e.getRawX() - dx);
                             lp.y = (int) (e.getRawY() - dy);
-                            wm.updateViewLayout(root, lp);
+                            wm.updateViewLayout(holder, lp);
                             return true;
                     }
                     return false;
                 }
-            });
+            };
+            iconBtn.setOnTouchListener(dragListener);
+            header.setOnTouchListener(dragListener);
 
-            wm.addView(root, lp);
+            wm.addView(holder, lp);
         } catch (Throwable t) {
             t.printStackTrace();
         }
