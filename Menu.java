@@ -25,6 +25,7 @@ import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -37,6 +38,7 @@ import java.util.UUID;
 
 public class Menu {
     public static native void nativeToggle(int id, boolean state);
+    public static native void nativeSetSpeed(float scale);
 
     private static final String TITLE_TEXT = "ELITESURGEON";
     private static final String SUB_TEXT = "Ninja Arashi 3";
@@ -105,7 +107,6 @@ public class Menu {
         }, 600);
     }
 
-    // Fixed width modern popup, no clipped text, no feature list
     private static void showWelcomePopup(final Context ctx) {
         try {
             final Dialog d = new Dialog(ctx);
@@ -209,7 +210,7 @@ public class Menu {
 
             final FrameLayout holder = new FrameLayout(ctx);
 
-            // Small round floating logo button (collapsed state)
+            // Collapsed state: small round logo only
             final ImageView iconBtn = new ImageView(ctx);
             FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(dp(ctx, 48), dp(ctx, 48));
             iconBtn.setLayoutParams(iconLp);
@@ -223,12 +224,12 @@ public class Menu {
             }
             holder.addView(iconBtn);
 
-            // Expandable panel (hidden initially)
+            // Expanded panel
             final LinearLayout root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
             root.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 8));
             FrameLayout.LayoutParams rootLp = new FrameLayout.LayoutParams(
-                dp(ctx, 210), ViewGroup.LayoutParams.WRAP_CONTENT
+                dp(ctx, 200), ViewGroup.LayoutParams.WRAP_CONTENT
             );
             root.setLayoutParams(rootLp);
 
@@ -248,7 +249,7 @@ public class Menu {
             header.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 6));
 
             ImageView logo = new ImageView(ctx);
-            LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(ctx, 32), dp(ctx, 32));
+            LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(ctx, 30), dp(ctx, 30));
             logoLp.setMargins(0, 0, dp(ctx, 8), 0);
             logo.setLayoutParams(logoLp);
             logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -268,14 +269,14 @@ public class Menu {
             TextView title = new TextView(ctx);
             title.setText(TITLE_TEXT);
             title.setTextColor(Color.WHITE);
-            title.setTextSize(13);
+            title.setTextSize(12);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
             titleBox.addView(title);
 
             TextView sub = new TextView(ctx);
             sub.setText(SUB_TEXT);
             sub.setTextColor(0xFF00E5FF);
-            sub.setTextSize(10);
+            sub.setTextSize(9);
             titleBox.addView(sub);
 
             header.addView(titleBox);
@@ -283,8 +284,8 @@ public class Menu {
             final TextView collapseBtn = new TextView(ctx);
             collapseBtn.setText("—");
             collapseBtn.setTextColor(0xFF00E5FF);
-            collapseBtn.setTextSize(16);
-            collapseBtn.setPadding(dp(ctx, 8), dp(ctx, 2), dp(ctx, 8), dp(ctx, 2));
+            collapseBtn.setTextSize(14);
+            collapseBtn.setPadding(dp(ctx, 6), dp(ctx, 2), dp(ctx, 6), dp(ctx, 2));
             header.addView(collapseBtn);
 
             root.addView(header);
@@ -294,9 +295,39 @@ public class Menu {
             LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 1)
             );
-            divLp.setMargins(0, 0, 0, dp(ctx, 6));
+            divLp.setMargins(0, 0, 0, dp(ctx, 4));
             divider.setLayoutParams(divLp);
             root.addView(divider);
+
+            // Game Speed Slider
+            final TextView speedLabel = new TextView(ctx);
+            speedLabel.setText("Game Speed Multiplier: 1.0x");
+            speedLabel.setTextColor(Color.WHITE);
+            speedLabel.setTextSize(11);
+            speedLabel.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
+            root.addView(speedLabel);
+
+            SeekBar speedBar = new SeekBar(ctx);
+            speedBar.setMax(30);
+            speedBar.setProgress(10); // 1.0x default
+            speedBar.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
+            try {
+                speedBar.getProgressDrawable().setColorFilter(0xFF00E5FF, android.graphics.PorterDuff.Mode.SRC_IN);
+                speedBar.getThumb().setColorFilter(0xFF00E5FF, android.graphics.PorterDuff.Mode.SRC_IN);
+            } catch (Throwable ignored) {}
+            root.addView(speedBar);
+
+            speedBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    float mult = progress / 10.0f;
+                    if (mult < 0.1f) mult = 0.1f;
+                    speedLabel.setText("Game Speed Multiplier: " + String.format(java.util.Locale.US, "%.1f", mult) + "x");
+                    nativeSetSpeed(mult);
+                }
+                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+                @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            });
 
             final LinearLayout list = new LinearLayout(ctx);
             list.setOrientation(LinearLayout.VERTICAL);
@@ -307,16 +338,15 @@ public class Menu {
                 "Zero Skill Timers",
                 "Multi Kunai",
                 "Free Purchase",
-                "Free IAP",
-                "Player Speed (2x)"
+                "Free IAP"
             };
 
             for (int i = 0; i < names.length; i++) {
                 Switch sw = new Switch(ctx);
                 sw.setText(names[i]);
                 sw.setTextColor(Color.WHITE);
-                sw.setTextSize(13);
-                sw.setPadding(dp(ctx, 4), dp(ctx, 4), dp(ctx, 4), dp(ctx, 4));
+                sw.setTextSize(11);
+                sw.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
                 try {
                     sw.setButtonTintList(ColorStateList.valueOf(0xFF00E5FF));
                     if (Build.VERSION.SDK_INT >= 23) {
@@ -344,9 +374,9 @@ public class Menu {
             TextView footer = new TextView(ctx);
             footer.setText(TELEGRAM_LINK);
             footer.setTextColor(0xFF8AB4F8);
-            footer.setTextSize(9);
+            footer.setTextSize(8);
             footer.setGravity(Gravity.END);
-            footer.setPadding(0, dp(ctx, 6), 0, 0);
+            footer.setPadding(0, dp(ctx, 4), 0, 0);
             root.addView(footer);
 
             iconBtn.setOnClickListener(new View.OnClickListener() {
