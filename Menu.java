@@ -198,7 +198,6 @@ public class Menu {
             divLp.setMargins(0, 0, 0, dp(ctx, 4)); divider.setLayoutParams(divLp);
             root.addView(divider);
 
-            // Game Speed Multiplier: 1x to 9999x
             final TextView speedLabel = new TextView(ctx);
             speedLabel.setText("Game Speed Multiplier: 1x");
             speedLabel.setTextColor(Color.WHITE);
@@ -207,7 +206,7 @@ public class Menu {
             root.addView(speedLabel);
 
             SeekBar speedBar = new SeekBar(ctx);
-            speedBar.setMax(9998);   // 1..9999x
+            speedBar.setMax(9998);
             speedBar.setProgress(0);
             speedBar.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
             try {
