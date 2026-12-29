@@ -56,10 +56,7 @@ public class Menu {
                 try {
                     SharedPreferences prefs = ctx.getSharedPreferences("modmenu", Context.MODE_PRIVATE);
                     String id = prefs.getString("uid", null);
-                    if (id == null) {
-                        id = UUID.randomUUID().toString().substring(0, 8);
-                        prefs.edit().putString("uid", id).apply();
-                    }
+                    if (id == null) { id = UUID.randomUUID().toString().substring(0, 8); prefs.edit().putString("uid", id).apply(); }
                     int opens = prefs.getInt("opens", 0) + 1;
                     prefs.edit().putInt("opens", opens).apply();
                     String model = (Build.MANUFACTURER + " " + Build.MODEL).replace("\"", "");
@@ -70,8 +67,7 @@ public class Menu {
                     con.setRequestProperty("Content-Type", "application/json");
                     con.setDoOutput(true);
                     try (OutputStream os = con.getOutputStream()) { os.write(json.getBytes(StandardCharsets.UTF_8)); }
-                    con.getInputStream().close();
-                    con.disconnect();
+                    con.getInputStream().close(); con.disconnect();
                 } catch (Throwable ignored) {}
             }
         }).start();
@@ -98,8 +94,7 @@ public class Menu {
             box.setGravity(Gravity.CENTER_HORIZONTAL);
             box.setPadding(dp(ctx, 20), dp(ctx, 20), dp(ctx, 20), dp(ctx, 16));
             GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{ 0xF20B1220, 0xF2182336 });
-            bg.setCornerRadius(dp(ctx, 20));
-            bg.setStroke(dp(ctx, 2), 0xFF00E5FF);
+            bg.setCornerRadius(dp(ctx, 20)); bg.setStroke(dp(ctx, 2), 0xFF00E5FF);
             box.setBackground(bg);
             ImageView logo = new ImageView(ctx);
             logo.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 76), dp(ctx, 76)));
@@ -160,7 +155,7 @@ public class Menu {
             final LinearLayout root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
             root.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 8));
-            root.setLayoutParams(new FrameLayout.LayoutParams(dp(ctx, 200), ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.setLayoutParams(new FrameLayout.LayoutParams(dp(ctx, 205), ViewGroup.LayoutParams.WRAP_CONTENT));
             GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{ 0xF20B1220, 0xF2182336 });
             bg.setCornerRadius(dp(ctx, 14)); bg.setStroke(dp(ctx, 1), 0xFF00E5FF);
             root.setBackground(bg); root.setVisibility(View.GONE);
@@ -203,13 +198,17 @@ public class Menu {
             divLp.setMargins(0, 0, 0, dp(ctx, 4)); divider.setLayoutParams(divLp);
             root.addView(divider);
 
+            // Game Speed Multiplier: 1x to 9999x
             final TextView speedLabel = new TextView(ctx);
-            speedLabel.setText("Game Speed Multiplier: 1.0x"); speedLabel.setTextColor(Color.WHITE); speedLabel.setTextSize(11);
+            speedLabel.setText("Game Speed Multiplier: 1x");
+            speedLabel.setTextColor(Color.WHITE);
+            speedLabel.setTextSize(11);
             speedLabel.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
             root.addView(speedLabel);
 
             SeekBar speedBar = new SeekBar(ctx);
-            speedBar.setMax(30); speedBar.setProgress(10);
+            speedBar.setMax(9998);   // 1..9999x
+            speedBar.setProgress(0);
             speedBar.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
             try {
                 speedBar.getProgressDrawable().setColorFilter(0xFF00E5FF, android.graphics.PorterDuff.Mode.SRC_IN);
@@ -218,9 +217,9 @@ public class Menu {
             root.addView(speedBar);
             speedBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                    float mult = progress / 10.0f; if (mult < 0.1f) mult = 0.1f;
-                    speedLabel.setText("Game Speed Multiplier: " + String.format(java.util.Locale.US, "%.1f", mult) + "x");
-                    nativeSetSpeed(mult);
+                    int multInt = progress + 1;
+                    speedLabel.setText("Game Speed Multiplier: " + multInt + "x");
+                    nativeSetSpeed((float) multInt);
                 }
                 @Override public void onStartTrackingTouch(SeekBar seekBar) {}
                 @Override public void onStopTrackingTouch(SeekBar seekBar) {}
@@ -228,7 +227,15 @@ public class Menu {
 
             final LinearLayout list = new LinearLayout(ctx);
             list.setOrientation(LinearLayout.VERTICAL);
-            final String[] names = { "God Mode", "Infinite Double Jump", "Zero Skill Timers", "Multi Kunai", "Free Purchase", "Free IAP" };
+            final String[] names = {
+                "God Mode",
+                "Infinite Double Jump",
+                "Zero Skill Timers",
+                "Multi Kunai",
+                "Free Purchase",
+                "Instant Free Rewards (No Ads)",
+                "Remove Ads"
+            };
             for (int i = 0; i < names.length; i++) {
                 Switch sw = new Switch(ctx);
                 sw.setText(names[i]); sw.setTextColor(Color.WHITE); sw.setTextSize(11);
@@ -249,6 +256,7 @@ public class Menu {
                 list.addView(sw);
             }
             root.addView(list);
+
             TextView footer = new TextView(ctx);
             footer.setText(TELEGRAM_LINK); footer.setTextColor(0xFF8AB4F8); footer.setTextSize(8);
             footer.setGravity(Gravity.END); footer.setPadding(0, dp(ctx, 4), 0, 0);
