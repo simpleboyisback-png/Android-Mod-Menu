@@ -9,6 +9,8 @@
 #include <cstring>
 #include <cstdint>
 #include <vector>
+#include <atomic>
+#include <cmath>
 
 #define LOG_TAG "ModMenu"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -25,18 +27,29 @@ struct PatchGroup {
 static std::vector<PatchGroup> g_groups;
 static bool g_groupsInited = false;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static std::atomic<float> g_speedMult{1.0f};
+static std::atomic<bool> g_speedThreadStarted{false};
 
 static void initGroups() {
     if (g_groupsInited) return;
     g_groupsInited = true;
-    g_groups.resize(6);
+    g_groups.resize(7); // 0..6
 
-    uint64_t godOff[] = {0x1E9444C,0x1E97D74,0x1E9A338,0x1E9AE90,0x1E9AEE4,0x1E9AF50,0x1E9AFBC,0x1E9B0C8,0x1E9B858,0x1E9B938,0x1E9B9C4,0x1E9BAB4,0x1E9BB20,0x1E9BC30,0x1E9C048,0x1E9C484,0x1E9D408};
-    for (uint64_t off : godOff) g_groups[0].items.push_back({off, {0xC0,0x03,0x5F,0xD6}});
+    // 0: God Mode
+    uint64_t godOff[] = {
+        0x1E9444C, 0x1E97D74, 0x1E9A338, 0x1E9AE90, 0x1E9AEE4,
+        0x1E9AF50, 0x1E9AFBC, 0x1E9B0C8, 0x1E9B858, 0x1E9B938,
+        0x1E9B9C4, 0x1E9BAB4, 0x1E9BB20, 0x1E9BC30, 0x1E9C048,
+        0x1E9C484, 0x1E9D408
+    };
+    for (uint64_t off : godOff)
+        g_groups[0].items.push_back({off, {0xC0,0x03,0x5F,0xD6}});
 
-    uint64_t jumpOff[] = {0x1E8F780,0x1E8F788,0x1E8FA80,0x1E8FA88};
-    for (uint64_t off : jumpOff) g_groups[1].items.push_back({off, {0x1F,0x20,0x03,0xD5}});
+    // 1: Infinite Double Jump
+    for (uint64_t off : {0x1E8F780ULL,0x1E8F788ULL,0x1E8FA80ULL,0x1E8FA88ULL})
+        g_groups[1].items.push_back({off, {0x1F,0x20,0x03,0xD5}});
 
+    // 2: Zero Skill Timers
     g_groups[2].items.push_back({0x1E8FE90,{0x7F,0xDE,0x04,0xB9}});
     g_groups[2].items.push_back({0x1E8FEAC,{0x7F,0xCA,0x04,0xB9}});
     g_groups[2].items.push_back({0x1E8FEC8,{0x7F,0xCE,0x04,0xB9}});
@@ -44,14 +57,22 @@ static void initGroups() {
     g_groups[2].items.push_back({0x1E8FF00,{0x7F,0xDA,0x04,0xB9}});
     g_groups[2].items.push_back({0x1E8FF1C,{0x7F,0xD2,0x04,0xB9}});
 
+    // 3: Multi Kunai
     g_groups[3].items.push_back({0x1E97FDC,{0x1F,0x20,0x03,0xD5}});
     g_groups[3].items.push_back({0x1E9804C,{0x1F,0x20,0x03,0xD5}});
 
-    uint64_t freeOff[] = {0x1E313C8,0x1E30D20,0x1E30FDC,0x1E31184,0x1F52278,0x1F523A8,0x1F52448,0x1F52580};
-    for (uint64_t off : freeOff) g_groups[4].items.push_back({off, {0xC0,0x03,0x5F,0xD6}});
+    // 4: Free Purchase
+    for (uint64_t off : {0x1E313C8ULL,0x1E30D20ULL,0x1E30FDCULL,0x1E31184ULL,
+                         0x1F52278ULL,0x1F523A8ULL,0x1F52448ULL,0x1F52580ULL})
+        g_groups[4].items.push_back({off, {0xC0,0x03,0x5F,0xD6}});
 
-    uint64_t iapOff[] = {0x1ED9F50,0x1F9F904,0x1F9F994,0x1E89B38,0x1E7E3A4,0x1F52278,0x1F523A8,0x1F52448,0x1F52580};
-    for (uint64_t off : iapOff) g_groups[5].items.push_back({off, {0xC0,0x03,0x5F,0xD6}});
+    // 5: Instant Free Rewards (No Ads) - RewardGoldDungeon, RewardFreeGoldAds, WatchAdsFreeGold
+    for (uint64_t off : {0x1E8A8E8ULL,0x1F9F904ULL,0x1E8DD90ULL,0x1E7E358ULL})
+        g_groups[5].items.push_back({off, {0xC0,0x03,0x5F,0xD6}});
+
+    // 6: Remove Ads - ads show/init
+    for (uint64_t off : {0x1E8E8E8ULL,0x1E8A844ULL})
+        g_groups[6].items.push_back({off, {0xC0,0x03,0x5F,0xD6}});
 }
 
 struct LibInfo { uintptr_t base = 0; std::vector<ElfW(Phdr)> phdrs; bool found = false; };
@@ -76,7 +97,6 @@ static uintptr_t fileOffsetToAddr(const LibInfo& li, uint64_t off) {
     return 0;
 }
 
-// FIX for MuMu/Houdini freeze: leave page RWX instead of toggling back to RX
 static bool writeMem(uintptr_t addr, const uint8_t* bytes) {
     if (!addr) return false;
     long pageSize = sysconf(_SC_PAGESIZE);
@@ -115,6 +135,7 @@ typedef void* (*il2cpp_assembly_get_image_t)(const void*);
 typedef void* (*il2cpp_class_from_name_t)(const void*, const char*, const char*);
 typedef void* (*il2cpp_class_get_field_from_name_t)(void*, const char*);
 typedef void (*il2cpp_field_static_get_value_t)(void*, void*);
+typedef void* (*il2cpp_resolve_icall_t)(const char*);
 
 static il2cpp_domain_get_t p_domain_get = nullptr;
 static il2cpp_thread_attach_t p_thread_attach = nullptr;
@@ -123,6 +144,7 @@ static il2cpp_assembly_get_image_t p_get_image = nullptr;
 static il2cpp_class_from_name_t p_class_from_name = nullptr;
 static il2cpp_class_get_field_from_name_t p_class_get_field = nullptr;
 static il2cpp_field_static_get_value_t p_field_static_get = nullptr;
+static il2cpp_resolve_icall_t p_resolve_icall = nullptr;
 static bool g_il2cppResolved = false;
 static void* g_charStatsInstance = nullptr;
 static float g_origMoveSpeed = 0.0f;
@@ -141,6 +163,7 @@ static void resolveIl2cpp() {
     p_class_from_name = (il2cpp_class_from_name_t)dlsym(h, "il2cpp_class_from_name");
     p_class_get_field = (il2cpp_class_get_field_from_name_t)dlsym(h, "il2cpp_class_get_field_from_name");
     p_field_static_get = (il2cpp_field_static_get_value_t)dlsym(h, "il2cpp_field_static_get_value");
+    p_resolve_icall = (il2cpp_resolve_icall_t)dlsym(h, "il2cpp_resolve_icall");
     if (p_domain_get) {
         void* dom = p_domain_get();
         if (dom && p_thread_attach) p_thread_attach(dom);
@@ -168,17 +191,42 @@ static void* getCharacterStatsInstance() {
     return nullptr;
 }
 
-static void applySpeedMultiplier(float mult) {
-    void* inst = getCharacterStatsInstance(); if (!inst) return;
-    float* atk = (float*)((char*)inst + 0x64);
-    float* move = (float*)((char*)inst + 0x68);
-    if (!g_haveSpeedOrig && (*move > 0.0f || *atk > 0.0f)) {
-        g_origAtkSpeed = *atk; g_origMoveSpeed = *move; g_haveSpeedOrig = true;
+static void applySpeed(float mult) {
+    // Keep speed sane to avoid physics explosion; clamp to 9999
+    if (mult < 0.1f) mult = 0.1f;
+    if (mult > 9999.0f) mult = 9999.0f;
+    void* inst = getCharacterStatsInstance();
+    if (inst) {
+        float* atk = (float*)((char*)inst + 0x64);
+        float* move = (float*)((char*)inst + 0x68);
+        if (!g_haveSpeedOrig && (*move > 0.0f || *atk > 0.0f)) {
+            g_origAtkSpeed = *atk;
+            g_origMoveSpeed = *move;
+            g_haveSpeedOrig = true;
+        }
+        if (g_haveSpeedOrig) {
+            *atk = g_origAtkSpeed * mult;
+            *move = g_origMoveSpeed * mult;
+        }
     }
-    if (g_haveSpeedOrig) {
-        *atk = g_origAtkSpeed * mult;
-        *move = g_origMoveSpeed * mult;
+    // Time.timeScale for global speed (can be large but game may clamp)
+    if (p_resolve_icall) {
+        typedef void (*set_timeScale_t)(float);
+        static set_timeScale_t fn = nullptr;
+        if (!fn) fn = (set_timeScale_t)p_resolve_icall("UnityEngine.Time::set_timeScale");
+        if (fn) fn(mult);
     }
+}
+
+static void* speedThread(void*) {
+    // Continuously apply speed on background thread safely (attach IL2CPP once)
+    resolveIl2cpp();
+    while (true) {
+        float m = g_speedMult.load();
+        if (m != 1.0f) applySpeed(m);
+        usleep(1000000); // 1s
+    }
+    return nullptr;
 }
 
 static void setGroup(int id, bool enable) {
@@ -207,8 +255,13 @@ static jfieldID g_currentActivityField = nullptr;
 extern "C" JNIEXPORT void JNICALL Java_com_modmenu_Menu_nativeToggle(JNIEnv*, jclass, jint id, jboolean state) {
     setGroup(id, state == JNI_TRUE);
 }
+
 extern "C" JNIEXPORT void JNICALL Java_com_modmenu_Menu_nativeSetSpeed(JNIEnv*, jclass, jfloat scale) {
-    applySpeedMultiplier(scale);
+    g_speedMult = scale;
+    if (!g_speedThreadStarted.exchange(true)) {
+        pthread_t t;
+        pthread_create(&t, nullptr, speedThread, nullptr);
+    }
 }
 
 static void* startMenuThread(void*) {
